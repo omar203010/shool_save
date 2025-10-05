@@ -1,0 +1,353 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}لوحة تحكم السائق{% endblock %}
+
+{% block content %}
+<div class="container">
+    <div class="page-header">
+        <h1>
+            <i class="fas fa-steering-wheel"></i>
+            مرحباً، {{ user.first_name|default:user.username }}
+        </h1>
+        <p>إدارة رحلاتك اليومية</p>
+    </div>
+
+    {% if bus %}
+    <!-- معلومات الباص -->
+    <div class="bus-info-card">
+        <div class="bus-info-header">
+            <i class="fas fa-bus"></i>
+            <h2>معلومات الباص</h2>
+        </div>
+        <div class="bus-info-body">
+            <div class="info-item">
+                <strong>رقم الباص:</strong>
+                <span>{{ bus.bus_number }}</span>
+            </div>
+            <div class="info-item">
+                <strong>رقم اللوحة:</strong>
+                <span>{{ bus.plate_number }}</span>
+            </div>
+            <div class="info-item">
+                <strong>السعة:</strong>
+                <span>{{ bus.capacity }} طالب</span>
+            </div>
+            <div class="info-item">
+                <strong>عدد الطلاب المسجلين:</strong>
+                <span>{{ students_count }} طالب</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- حالة الرحلة -->
+    <div class="trip-control-card">
+        <div class="trip-control-header">
+            <h2>
+                <i class="fas fa-route"></i>
+                الرحلة الحالية
+            </h2>
+            {% if active_trip %}
+            <span class="badge badge-success">رحلة نشطة</span>
+            {% else %}
+            <span class="badge badge-secondary">لا توجد رحلة</span>
+            {% endif %}
+        </div>
+
+        <div class="trip-control-body">
+            {% if not active_trip %}
+            <form id="start-trip-form" class="trip-form">
+                {% csrf_token %}
+                <div class="form-group">
+                    <label for="trip-type">
+                        <i class="fas fa-clock"></i>
+                        نوع الرحلة
+                    </label>
+                    <select id="trip-type" name="trip_type" class="form-control">
+                        <option value="morning">صباحية (من المنزل إلى المدرسة)</option>
+                        <option value="afternoon">مسائية (من المدرسة إلى المنزل)</option>
+                    </select>
+                </div>
+                <button type="submit" class="btn btn-success btn-block btn-lg">
+                    <i class="fas fa-play"></i>
+                    بدء الرحلة
+                </button>
+            </form>
+            {% else %}
+            <div class="active-trip-info">
+                <p><strong>نوع الرحلة:</strong> {{ active_trip.get_trip_type_display }}</p>
+                <p><strong>بدأت في:</strong> {{ active_trip.started_at|date:"h:i A" }}</p>
+                <p id="trip-duration" class="trip-duration">المدة: <span>0 دقيقة</span></p>
+            </div>
+
+            <div class="students-checklist">
+                <h3>
+                    <i class="fas fa-list-check"></i>
+                    قائمة الطلاب
+                </h3>
+                <div class="students-list">
+                    {% for student in students %}
+                    <div class="student-item" data-student-id="{{ student.id }}">
+                        <div class="student-item-info">
+                            <i class="fas fa-user-graduate"></i>
+                            <div>
+                                <strong>{{ student.name }}</strong>
+                                <small>{{ student.get_grade_display }}</small>
+                            </div>
+                        </div>
+                        <div class="student-item-actions">
+                            <button class="btn btn-sm btn-success board-btn" data-action="student_boarded">
+                                <i class="fas fa-arrow-up"></i>
+                                صعد
+                            </button>
+                            <button class="btn btn-sm btn-danger drop-btn" data-action="student_dropped">
+                                <i class="fas fa-arrow-down"></i>
+                                نزل
+                            </button>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <button id="end-trip-btn" class="btn btn-danger btn-block btn-lg" data-trip-id="{{ active_trip.id }}">
+                <i class="fas fa-stop"></i>
+                إنهاء الرحلة
+            </button>
+            {% endif %}
+        </div>
+    </div>
+    {% else %}
+    <div class="empty-state">
+        <i class="fas fa-bus"></i>
+        <h3>لم يتم تعيين باص</h3>
+        <p>الرجاء التواصل مع إدارة المدرسة</p>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    let currentPosition = null;
+    let locationWatchId = null;
+    let tripStartTime = null;
+    
+    // الحصول على الموقع الحالي
+    function getCurrentLocation() {
+        return new Promise((resolve, reject) => {
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(
+                    position => resolve({
+                        latitude: position.coords.latitude,
+                        longitude: position.coords.longitude
+                    }),
+                    error => reject(error)
+                );
+            } else {
+                reject(new Error('المتصفح لا يدعم تحديد الموقع'));
+            }
+        });
+    }
+    
+    // بدء تتبع الموقع
+    function startLocationTracking() {
+        if (navigator.geolocation) {
+            locationWatchId = navigator.geolocation.watchPosition(
+                position => {
+                    currentPosition = {
+                        latitude: position.coords.latitude,
+                        longitude: position.coords.longitude
+                    };
+                    
+                    // إرسال الموقع للخادم
+                    updateLocationOnServer();
+                },
+                error => console.error('خطأ في تتبع الموقع:', error),
+                { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }
+            );
+        }
+    }
+    
+    // إيقاف تتبع الموقع
+    function stopLocationTracking() {
+        if (locationWatchId) {
+            navigator.geolocation.clearWatch(locationWatchId);
+            locationWatchId = null;
+        }
+    }
+    
+    // تحديث الموقع على الخادم
+    function updateLocationOnServer() {
+        if (!currentPosition) return;
+        
+        const formData = new FormData();
+        formData.append('latitude', currentPosition.latitude);
+        formData.append('longitude', currentPosition.longitude);
+        formData.append('csrfmiddlewaretoken', '{{ csrf_token }}');
+        
+        fetch('{% url "update_location" %}', {
+            method: 'POST',
+            body: formData
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (!data.success) {
+                console.error('فشل تحديث الموقع:', data.message);
+            }
+        })
+        .catch(error => console.error('خطأ في إرسال الموقع:', error));
+    }
+    
+    // بدء الرحلة
+    document.getElementById('start-trip-form')?.addEventListener('submit', async function(e) {
+        e.preventDefault();
+        
+        const btn = this.querySelector('button[type="submit"]');
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> جاري البدء...';
+        
+        try {
+            const position = await getCurrentLocation();
+            
+            const formData = new FormData(this);
+            formData.append('latitude', position.latitude);
+            formData.append('longitude', position.longitude);
+            
+            const response = await fetch('{% url "start_trip" %}', {
+                method: 'POST',
+                body: formData
+            });
+            
+            const data = await response.json();
+            
+            if (data.success) {
+                alert('تم بدء الرحلة بنجاح');
+                location.reload();
+            } else {
+                alert('خطأ: ' + data.message);
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fas fa-play"></i> بدء الرحلة';
+            }
+        } catch (error) {
+            alert('خطأ في الحصول على الموقع: ' + error.message);
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fas fa-play"></i> بدء الرحلة';
+        }
+    });
+    
+    // إنهاء الرحلة
+    document.getElementById('end-trip-btn')?.addEventListener('click', async function() {
+        if (!confirm('هل أنت متأكد من إنهاء الرحلة؟')) return;
+        
+        const tripId = this.dataset.tripId;
+        this.disabled = true;
+        this.innerHTML = '<i class="fas fa-spinner fa-spin"></i> جاري الإنهاء...';
+        
+        try {
+            const position = await getCurrentLocation();
+            
+            const formData = new FormData();
+            formData.append('latitude', position.latitude);
+            formData.append('longitude', position.longitude);
+            formData.append('csrfmiddlewaretoken', '{{ csrf_token }}');
+            
+            const response = await fetch(`/driver/end-trip/${tripId}/`, {
+                method: 'POST',
+                body: formData
+            });
+            
+            const data = await response.json();
+            
+            if (data.success) {
+                alert('تم إنهاء الرحلة بنجاح');
+                location.reload();
+            } else {
+                alert('خطأ: ' + data.message);
+                this.disabled = false;
+                this.innerHTML = '<i class="fas fa-stop"></i> إنهاء الرحلة';
+            }
+        } catch (error) {
+            alert('خطأ: ' + error.message);
+            this.disabled = false;
+            this.innerHTML = '<i class="fas fa-stop"></i> إنهاء الرحلة';
+        }
+    });
+    
+    // تسجيل صعود/نزول طالب
+    document.querySelectorAll('.board-btn, .drop-btn').forEach(btn => {
+        btn.addEventListener('click', async function() {
+            const studentItem = this.closest('.student-item');
+            const studentId = studentItem.dataset.studentId;
+            const eventType = this.dataset.action;
+            const tripId = document.getElementById('end-trip-btn').dataset.tripId;
+            
+            this.disabled = true;
+            const originalHTML = this.innerHTML;
+            this.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+            
+            try {
+                const position = await getCurrentLocation();
+                
+                const formData = new FormData();
+                formData.append('student_id', studentId);
+                formData.append('event_type', eventType);
+                formData.append('trip_id', tripId);
+                formData.append('latitude', position.latitude);
+                formData.append('longitude', position.longitude);
+                formData.append('csrfmiddlewaretoken', '{{ csrf_token }}');
+                
+                const response = await fetch('{% url "log_student_event" %}', {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                const data = await response.json();
+                
+                if (data.success) {
+                    studentItem.classList.add(eventType === 'student_boarded' ? 'boarded' : 'dropped');
+                    setTimeout(() => {
+                        studentItem.classList.remove('boarded', 'dropped');
+                    }, 2000);
+                } else {
+                    alert('خطأ: ' + data.message);
+                }
+            } catch (error) {
+                alert('خطأ: ' + error.message);
+            } finally {
+                this.disabled = false;
+                this.innerHTML = originalHTML;
+            }
+        });
+    });
+    
+    // تحديث مدة الرحلة
+    function updateTripDuration() {
+        const durationElement = document.querySelector('#trip-duration span');
+        if (!durationElement || !tripStartTime) return;
+        
+        const now = new Date();
+        const diff = Math.floor((now - tripStartTime) / 60000); // بالدقائق
+        durationElement.textContent = `${diff} دقيقة`;
+    }
+    
+    // عند تحميل الصفحة
+    document.addEventListener('DOMContentLoaded', function() {
+        // إذا كانت هناك رحلة نشطة
+        {% if active_trip %}
+        tripStartTime = new Date('{{ active_trip.started_at|date:"c" }}');
+        updateTripDuration();
+        setInterval(updateTripDuration, 60000); // كل دقيقة
+        
+        // بدء تتبع الموقع
+        startLocationTracking();
+        
+        // تحديث الموقع كل 10 ثوانٍ
+        setInterval(updateLocationOnServer, 10000);
+        {% endif %}
+    });
+    
+    // إيقاف التتبع عند مغادرة الصفحة
+    window.addEventListener('beforeunload', stopLocationTracking);
+</script>
+{% endblock %}

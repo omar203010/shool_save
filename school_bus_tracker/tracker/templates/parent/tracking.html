@@ -1,0 +1,202 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}تتبع {{ student.name }}{% endblock %}
+
+{% block content %}
+<div class="container">
+    <div class="tracking-header">
+        <a href="{% url 'parent_dashboard' %}" class="btn btn-outline">
+            <i class="fas fa-arrow-right"></i>
+            العودة
+        </a>
+        <h1>
+            <i class="fas fa-map-marker-alt"></i>
+            تتبع {{ student.name }}
+        </h1>
+    </div>
+
+    <div class="tracking-container">
+        <!-- معلومات الحالة -->
+        <div class="status-card">
+            <div class="status-header">
+                <h3>
+                    <i class="fas fa-info-circle"></i>
+                    حالة الطالب
+                </h3>
+                <span id="status-badge" class="badge badge-secondary">جاري التحميل...</span>
+            </div>
+            <div class="status-body">
+                <div class="status-item">
+                    <i class="fas fa-user-graduate"></i>
+                    <div>
+                        <strong>الطالب:</strong>
+                        <span>{{ student.name }}</span>
+                    </div>
+                </div>
+                <div class="status-item">
+                    <i class="fas fa-school"></i>
+                    <div>
+                        <strong>المدرسة:</strong>
+                        <span>{{ student.school.name }}</span>
+                    </div>
+                </div>
+                {% if student.bus %}
+                <div class="status-item">
+                    <i class="fas fa-bus"></i>
+                    <div>
+                        <strong>الباص:</strong>
+                        <span>{{ student.bus.bus_number }} - {{ student.bus.plate_number }}</span>
+                    </div>
+                </div>
+                {% endif %}
+                <div class="status-item">
+                    <i class="fas fa-clock"></i>
+                    <div>
+                        <strong>آخر تحديث:</strong>
+                        <span id="last-update">---</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- الخريطة -->
+        <div class="map-card">
+            <div class="map-header">
+                <h3>
+                    <i class="fas fa-map"></i>
+                    الموقع على الخريطة
+                </h3>
+                <button id="refresh-btn" class="btn btn-sm btn-primary">
+                    <i class="fas fa-sync-alt"></i>
+                    تحديث
+                </button>
+            </div>
+            <div id="map" class="map-container"></div>
+            {% if not active_trip %}
+            <div class="map-overlay">
+                <i class="fas fa-info-circle"></i>
+                <p>لا توجد رحلة نشطة حالياً</p>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    const studentId = {{ student.id }};
+    const busId = {{ student.bus.id|default:"null" }};
+    const hasActiveTrip = {{ active_trip|yesno:"true,false" }};
+    
+    let map, busMarker, homeMarker;
+    
+    // تهيئة الخريطة
+    function initMap() {
+        // موقع افتراضي (الرياض)
+        const defaultLat = {{ student.home_latitude|default:"24.7136" }};
+        const defaultLng = {{ student.home_longitude|default:"46.6753" }};
+        
+        map = L.map('map').setView([defaultLat, defaultLng], 13);
+        
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap contributors'
+        }).addTo(map);
+        
+        // علامة المنزل
+        if ({{ student.home_latitude|default:"null" }} && {{ student.home_longitude|default:"null" }}) {
+            homeMarker = L.marker([{{ student.home_latitude }}, {{ student.home_longitude }}], {
+                icon: L.divIcon({
+                    className: 'home-marker',
+                    html: '<i class="fas fa-home"></i>',
+                    iconSize: [30, 30]
+                })
+            }).addTo(map).bindPopup('منزل الطالب');
+        }
+    }
+    
+    // تحديث موقع الباص
+    function updateBusLocation() {
+        if (!busId || !hasActiveTrip) return;
+        
+        fetch(`/api/bus-location/${busId}/`)
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    const lat = parseFloat(data.latitude);
+                    const lng = parseFloat(data.longitude);
+                    
+                    if (busMarker) {
+                        busMarker.setLatLng([lat, lng]);
+                    } else {
+                        busMarker = L.marker([lat, lng], {
+                            icon: L.divIcon({
+                                className: 'bus-marker',
+                                html: '<i class="fas fa-bus"></i>',
+                                iconSize: [40, 40]
+                            })
+                        }).addTo(map).bindPopup('الباص');
+                    }
+                    
+                    // تحديث وقت آخر تحديث
+                    const timestamp = new Date(data.timestamp);
+                    document.getElementById('last-update').textContent = timestamp.toLocaleString('ar-SA');
+                }
+            })
+            .catch(error => console.error('خطأ في جلب الموقع:', error));
+    }
+    
+    // تحديث حالة الطالب
+    function updateStudentStatus() {
+        fetch(`/api/student-status/${studentId}/`)
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    const badge = document.getElementById('status-badge');
+                    badge.textContent = data.message;
+                    
+                    // تغيير لون الشارة حسب الحالة
+                    badge.className = 'badge';
+                    if (data.status === 'at_home') {
+                        badge.classList.add('badge-secondary');
+                    } else if (data.status === 'on_bus') {
+                        badge.classList.add('badge-warning');
+                    } else if (data.status === 'at_school') {
+                        badge.classList.add('badge-success');
+                    }
+                }
+            })
+            .catch(error => console.error('خطأ في جلب الحالة:', error));
+    }
+    
+    // تحديث دوري
+    function startAutoUpdate() {
+        updateBusLocation();
+        updateStudentStatus();
+        
+        setInterval(() => {
+            updateBusLocation();
+            updateStudentStatus();
+        }, 10000); // كل 10 ثوانٍ
+    }
+    
+    // عند تحميل الصفحة
+    document.addEventListener('DOMContentLoaded', function() {
+        initMap();
+        if (hasActiveTrip) {
+            startAutoUpdate();
+        }
+        
+        // زر التحديث اليدوي
+        document.getElementById('refresh-btn').addEventListener('click', function() {
+            this.querySelector('i').classList.add('fa-spin');
+            updateBusLocation();
+            updateStudentStatus();
+            setTimeout(() => {
+                this.querySelector('i').classList.remove('fa-spin');
+            }, 1000);
+        });
+    });
+</script>
+{% endblock %}

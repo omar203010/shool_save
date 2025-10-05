@@ -1,0 +1,249 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}لوحة تحكم المدرسة{% endblock %}
+
+{% block content %}
+<div class="container">
+    <div class="page-header">
+        <h1>
+            <i class="fas fa-school"></i>
+            {% if school %}{{ school.name }}{% else %}لوحة تحكم المدرسة{% endif %}
+        </h1>
+        <p>إدارة شاملة للطلاب والباصات</p>
+    </div>
+
+    {% if school %}
+    <!-- الإحصائيات -->
+    <div class="stats-grid">
+        <div class="stat-card">
+            <div class="stat-icon" style="background: #4A90E2;">
+                <i class="fas fa-user-graduate"></i>
+            </div>
+            <div class="stat-info">
+                <h3>{{ total_students }}</h3>
+                <p>إجمالي الطلاب</p>
+            </div>
+        </div>
+
+        <div class="stat-card">
+            <div class="stat-icon" style="background: #7ED321;">
+                <i class="fas fa-bus"></i>
+            </div>
+            <div class="stat-info">
+                <h3>{{ total_buses }}</h3>
+                <p>الباصات النشطة</p>
+            </div>
+        </div>
+
+        <div class="stat-card">
+            <div class="stat-icon" style="background: #F5A623;">
+                <i class="fas fa-route"></i>
+            </div>
+            <div class="stat-info">
+                <h3>{{ active_trips.count }}</h3>
+                <p>الرحلات الجارية</p>
+            </div>
+        </div>
+
+        <div class="stat-card">
+            <div class="stat-icon" style="background: #D0021B;">
+                <i class="fas fa-calendar-day"></i>
+            </div>
+            <div class="stat-info">
+                <h3>اليوم</h3>
+                <p>{{ today|date:"Y-m-d" }}</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- الرحلات النشطة -->
+    <div class="section-card">
+        <div class="section-header">
+            <h2>
+                <i class="fas fa-route"></i>
+                الرحلات النشطة الآن
+            </h2>
+            <button class="btn btn-sm btn-primary" onclick="location.reload()">
+                <i class="fas fa-sync-alt"></i>
+                تحديث
+            </button>
+        </div>
+
+        {% if active_trips %}
+        <div class="trips-grid">
+            {% for trip in active_trips %}
+            <div class="trip-card">
+                <div class="trip-header">
+                    <div class="trip-icon">
+                        <i class="fas fa-bus"></i>
+                    </div>
+                    <div class="trip-info">
+                        <h3>{{ trip.bus.bus_number }}</h3>
+                        <p>{{ trip.bus.plate_number }}</p>
+                    </div>
+                    <span class="badge badge-success">جارية</span>
+                </div>
+                <div class="trip-details">
+                    <div class="detail-row">
+                        <i class="fas fa-clock"></i>
+                        <span>{{ trip.get_trip_type_display }}</span>
+                    </div>
+                    <div class="detail-row">
+                        <i class="fas fa-user"></i>
+                        <span>{{ trip.bus.driver.username }}</span>
+                    </div>
+                    <div class="detail-row">
+                        <i class="fas fa-hourglass-start"></i>
+                        <span>بدأت: {{ trip.started_at|date:"h:i A" }}</span>
+                    </div>
+                </div>
+                <button class="btn btn-sm btn-outline btn-block view-on-map" data-bus-id="{{ trip.bus.id }}">
+                    <i class="fas fa-map-marker-alt"></i>
+                    عرض على الخريطة
+                </button>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="empty-state-small">
+            <i class="fas fa-info-circle"></i>
+            <p>لا توجد رحلات نشطة حالياً</p>
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- روابط سريعة -->
+    <div class="quick-links">
+        <h2>
+            <i class="fas fa-link"></i>
+            إدارة البيانات
+        </h2>
+        <div class="links-grid">
+            <a href="/admin/tracker/student/" class="link-card">
+                <i class="fas fa-user-graduate"></i>
+                <h3>إدارة الطلاب</h3>
+                <p>إضافة وتعديل بيانات الطلاب</p>
+            </a>
+            <a href="/admin/tracker/bus/" class="link-card">
+                <i class="fas fa-bus"></i>
+                <h3>إدارة الباصات</h3>
+                <p>إضافة وتعديل بيانات الباصات</p>
+            </a>
+            <a href="/admin/tracker/userprofile/" class="link-card">
+                <i class="fas fa-users"></i>
+                <h3>إدارة المستخدمين</h3>
+                <p>إدارة حسابات الأولياء والسائقين</p>
+            </a>
+            <a href="/admin/tracker/trip/" class="link-card">
+                <i class="fas fa-history"></i>
+                <h3>سجل الرحلات</h3>
+                <p>عرض جميع الرحلات والتقارير</p>
+            </a>
+        </div>
+    </div>
+
+    <!-- نافذة الخريطة المنبثقة -->
+    <div id="map-modal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>
+                    <i class="fas fa-map"></i>
+                    موقع الباص
+                </h3>
+                <button class="modal-close">&times;</button>
+            </div>
+            <div id="modal-map" class="modal-map"></div>
+        </div>
+    </div>
+
+    {% else %}
+    <div class="empty-state">
+        <i class="fas fa-school"></i>
+        <h3>لم يتم تعيين مدرسة</h3>
+        <p>الرجاء التواصل مع المسؤول لتعيين مدرسة لحسابك</p>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    let modalMap = null;
+    let modalBusMarker = null;
+    
+    // فتح نافذة الخريطة
+    document.querySelectorAll('.view-on-map').forEach(btn => {
+        btn.addEventListener('click', function() {
+            const busId = this.dataset.busId;
+            openMapModal(busId);
+        });
+    });
+    
+    // فتح النافذة المنبثقة
+    function openMapModal(busId) {
+        const modal = document.getElementById('map-modal');
+        modal.style.display = 'flex';
+        
+        // تهيئة الخريطة إذا لم تكن موجودة
+        if (!modalMap) {
+            setTimeout(() => {
+                modalMap = L.map('modal-map').setView([24.7136, 46.6753], 13);
+                
+                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    attribution: '© OpenStreetMap contributors'
+                }).addTo(modalMap);
+                
+                loadBusLocation(busId);
+            }, 100);
+        } else {
+            loadBusLocation(busId);
+        }
+    }
+    
+    // تحميل موقع الباص
+    function loadBusLocation(busId) {
+        fetch(`/api/bus-location/${busId}/`)
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    const lat = parseFloat(data.latitude);
+                    const lng = parseFloat(data.longitude);
+                    
+                    if (modalBusMarker) {
+                        modalBusMarker.setLatLng([lat, lng]);
+                    } else {
+                        modalBusMarker = L.marker([lat, lng], {
+                            icon: L.divIcon({
+                                className: 'bus-marker',
+                                html: '<i class="fas fa-bus"></i>',
+                                iconSize: [40, 40]
+                            })
+                        }).addTo(modalMap);
+                    }
+                    
+                    modalMap.setView([lat, lng], 15);
+                } else {
+                    alert('لا يمكن تحميل موقع الباص: ' + data.message);
+                }
+            })
+            .catch(error => {
+                console.error('خطأ:', error);
+                alert('حدث خطأ في تحميل الموقع');
+            });
+    }
+    
+    // إغلاق النافذة المنبثقة
+    document.querySelector('.modal-close').addEventListener('click', function() {
+        document.getElementById('map-modal').style.display = 'none';
+    });
+    
+    // إغلاق عند النقر خارج النافذة
+    window.addEventListener('click', function(e) {
+        const modal = document.getElementById('map-modal');
+        if (e.target === modal) {
+            modal.style.display = 'none';
+        }
+    });
+</script>
+{% endblock %}
